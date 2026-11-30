@@ -43,12 +43,15 @@ Ele não foi feito para vigiar ninguém: você define as estimativas, diz por qu
 - Começar agora, deixar na lista, planejar para um dia ou agendar um horário
 - Play / pausa com o motivo da pausa. Só uma tarefa roda por vez.
 - Finalizar como concluída ou não, registrar o que atrapalhou e o humor antes e depois
+- **Esqueceu de registrar?** Escolha "Já fiz" e informe o dia, o início e o fim. O app avisa se o horário bater com outra tarefa.
 
 **Sempre à vista**
 - Uma **barra de progresso fina por cima de todas as janelas** (topo, base ou laterais) que vai de verde para amarelo e vermelho, e pisca quando passa do tempo
 - Por padrão, a barra **aparece de tempos em tempos** (a cada 1 a 5 minutos, você escolhe) por uns 3 segundos e some, para nunca ficar por cima dos botões das janelas, como o X de fechar. Ela também aparece quando você começa, pausa ou estoura o tempo de uma tarefa. Prefere sempre visível? É uma opção.
 - O **botão na barra de tarefas** espelha o progresso e, com um clique, abre ou recolhe o painel
 - **Avisos da coruja**: lembrete periódico, tempo esgotado, hora de começar e tarefa concluída. Vêm com pio opcional e frases que variam, e você pode escrever as suas.
+- **Nenhuma tarefa rodando?** A coruja lembra a cada 10, 20 ou 30 minutos; clique no aviso para começar uma nova.
+- **Saiu do computador?** Depois do limite de inatividade (30 min por padrão) sem mouse e teclado, ou com a tela bloqueada, a tarefa é pausada desde o momento em que você parou. Ao voltar, você escolhe: era pausa ou você estava trabalhando. Só o tempo ocioso é usado; nada olha seus apps ou sites.
 
 **Dashboard**
 - **Dia:** tempo de foco, conclusão, precisão das estimativas, tempo perdido, pausas e humor, mais a linha do tempo e a tabela das tarefas do dia
@@ -68,6 +71,7 @@ Ele não foi feito para vigiar ninguém: você define as estimativas, diz por qu
 - Idioma e tema; iniciar com o Windows; começar recolhido
 - Posição da barra (topo, base, esquerda, direita), espessura e quando ela aparece (a cada 1–5 min ou sempre)
 - Lado do painel, abrir ao passar o mouse, intervalo do lembrete, quais avisos mostrar, pio ligado/desligado, pergunta de humor
+- Aviso de "nenhuma tarefa ativa" (desligado, 10, 20 ou 30 min), limite de inatividade (15–60 min) e o que fazer com ausências menores (contar como trabalhado ou perguntar)
 - Tom das frases e as suas próprias frases
 - Dados: backup agora, abrir a pasta dos dados, exportar tudo (JSON)
 - Sobre: versão, verificar atualizações, ajuda e contato, links

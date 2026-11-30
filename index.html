@@ -39,11 +39,19 @@
           <option value="later" selected data-i18n="when.later"></option>
           <option value="day" data-i18n="when.day"></option>
           <option value="schedule" data-i18n="when.schedule"></option>
+          <option value="past" data-i18n="when.past"></option>
         </select>
         <button type="submit" class="primary" data-i18n-title="common.add">+</button>
       </div>
       <input id="fDay" type="date" class="hidden" />
       <input id="fSchedule" type="datetime-local" class="hidden" />
+      <div id="fPast" class="past hidden">
+        <input id="fPastDay" type="date" data-i18n-title="past.day" />
+        <input id="fPastStart" type="time" data-i18n-title="past.start" />
+        <span class="sep">–</span>
+        <input id="fPastEnd" type="time" data-i18n-title="past.end" />
+      </div>
+      <p id="fPastErr" class="form-err hidden" role="alert"></p>
     </form>
 
     <ul id="list" class="list"></ul>
@@ -142,6 +150,7 @@
 
       <fieldset class="reasons">
         <legend><span data-i18n="fin.what"></span> <small data-i18n="common.optional"></small></legend>
+        <p id="finIdleNote" class="idle-note hidden"></p>
         <div class="reason" data-type="other_tasks">
           <label class="check"><input type="checkbox" /> <span data-i18n="fin.r.other_tasks"></span></label>
           <input class="min" type="number" min="0" placeholder="min" />
@@ -154,6 +163,10 @@
           <label class="check"><input type="checkbox" /> <span data-i18n="fin.r.unexpected"></span></label>
           <input class="min" type="number" min="0" placeholder="min" />
           <input class="desc" data-i18n-ph="fin.which" maxlength="120" />
+        </div>
+        <div class="reason" data-type="idle">
+          <label class="check"><input type="checkbox" /> <span data-i18n="fin.r.idle"></span></label>
+          <input class="min" type="number" min="0" placeholder="min" />
         </div>
         <div class="reason" data-type="other">
           <label class="check"><input type="checkbox" /> <span data-i18n="fin.r.other"></span></label>
@@ -177,6 +190,29 @@
         <button type="submit" class="primary" data-i18n="common.save"></button>
       </div>
     </form>
+  </dialog>
+
+  <!-- ======= Inatividade (ao voltar) ======= -->
+  <dialog id="idleDialog">
+    <h2><span data-i18n="idle.dlg.title"></span></h2>
+    <p id="idleTitle" class="summary strong"></p>
+    <p id="idleSummary" class="summary"></p>
+    <div class="dialog-actions wrap">
+      <button type="button" id="idleWorking" data-i18n="idle.working"></button>
+      <span class="spacer"></span>
+      <button type="button" id="idleBreak"></button>
+      <button type="button" id="idleResume" class="primary" data-i18n="idle.resume"></button>
+    </div>
+  </dialog>
+
+  <!-- ======= Novidades da versão (depois de atualizar) ======= -->
+  <dialog id="newsDialog" class="news-dialog">
+    <h2 id="newsTitle"></h2>
+    <ul id="newsList" class="news-list"></ul>
+    <div class="dialog-actions">
+      <button type="button" id="newsClose" data-i18n="common.close"></button>
+      <button type="button" id="newsGuide" class="primary" data-i18n="news.guide"></button>
+    </div>
   </dialog>
 
   <script src="i18n.js"></script>

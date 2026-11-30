@@ -4,6 +4,8 @@
 //  { id, title, categoryId, estimate (min), scheduledAt (ms|null), createdAt,
 //    plannedDate ('AAAA-MM-DD'|null),   ← tarefa "para o dia", sem horário
 //    sessions: [{ start, end|null, pauseReason? }],   ← cada play/pause vira uma sessão
+//      pauseReason: { type, description, auto?, idleUntil? }  (type 'idle' = pausa por inatividade; idleUntil = quando voltou)
+//    loggedLater?: true,                ← cadastrada depois de feita ("Já fiz")
 //    reschedules: [{ at, toTime|null, toDay|null }],
 //    done, archived, result: { outcome, finishedAt, reasons[], note } | null,
 //    notifiedOverdue, notifiedSchedule }
@@ -66,8 +68,10 @@ state.ui = {
   mode: 'pinned', side: 'left', hoverOpen: false, lineSize: 'medium', barVisibility: 'peek', peekEvery: 2, reminderMin: 10,
   lang: I18n.getLang(), notifyOverdue: true, notifySchedule: true, sound: true, startCollapsed: false, askMood: true,
   msgTone: 'all', customMessages: '', updateCheck: true, theme: 'light',
+  noTaskMin: 30, idleLimitMin: 30, shortIdle: 'count',
   ...state.ui,
 };
+state.idlePending ??= null; // inatividade esperando resposta: { kind: 'long' | 'short', taskId, since, until }
 // posição da barra: antes era 'bottom' | 'side' (+ lado do painel); agora topo/base/esquerda/direita
 if (!state.ui.barPos) state.ui.barPos = state.ui.linePos === 'side' ? state.ui.side : 'bottom';
 delete state.ui.linePos;
@@ -513,6 +517,7 @@ function tick() {
     }
   }
   if (changed) save();
+  checkNoTask();
   updateHeader();
   updateLine();
 }
@@ -523,11 +528,57 @@ $('#fWhen').addEventListener('change', () => {
   const v = $('#fWhen').value;
   $('#fSchedule').classList.toggle('hidden', v !== 'schedule');
   $('#fDay').classList.toggle('hidden', v !== 'day');
+  $('#fPast').classList.toggle('hidden', v !== 'past');
+  pastError(null);
   if (v === 'schedule' && !$('#fSchedule').value) $('#fSchedule').value = toLocalInput(nextHalfHour());
   if (v === 'day' && !$('#fDay').value) $('#fDay').value = dayKey();
+  if (v === 'past') fillPastDefaults();
 });
 
 $('#fEstimate').addEventListener('input', (e) => e.target.classList.remove('invalid'));
+
+// ---------- "Já fiz": cadastrar uma tarefa que já foi feita ----------
+/** Padrão: hoje, terminando agora (arredondado para 5 min) e começando o tempo estimado antes. */
+function fillPastDefaults() {
+  const end = new Date(); end.setMinutes(Math.floor(end.getMinutes() / 5) * 5, 0, 0);
+  const start = new Date(end.getTime() - (parseDuration($('#fEstimate').value) || 30) * 60000);
+  $('#fPastDay').value = dayKey(end.getTime());
+  $('#fPastDay').max = dayKey();
+  $('#fPastStart').value = toLocalInput(start.getTime()).slice(11);
+  $('#fPastEnd').value = toLocalInput(end.getTime()).slice(11);
+}
+function pastError(msg) {
+  $('#fPastErr').textContent = msg || '';
+  $('#fPastErr').classList.toggle('hidden', !msg);
+}
+for (const id of ['#fPastDay', '#fPastStart', '#fPastEnd']) $(id).addEventListener('input', () => pastError(null));
+
+/** Primeira sessão (de qualquer tarefa) que se sobrepõe ao período [from, to). */
+function overlapWith(from, to) {
+  const now = Date.now();
+  for (const task of state.tasks) {
+    for (const s of task.sessions) {
+      const end = s.end ?? now;
+      if (Math.max(from, s.start) < Math.min(to, end)) return { task, start: s.start, end };
+    }
+  }
+  return null;
+}
+
+/** Lê e valida o período do "Já fiz". Devolve { from, to } ou mostra o erro e devolve null. */
+function readPast() {
+  const day = $('#fPastDay').value, st = $('#fPastStart').value, en = $('#fPastEnd').value;
+  if (!day || !st || !en) { pastError(t('past.errMissing')); return null; }
+  const from = fromLocalInput(`${day}T${st}`), to = fromLocalInput(`${day}T${en}`);
+  if (!(to > from)) { pastError(t('past.errOrder')); return null; }
+  if (to > Date.now() + 60000) { pastError(t('past.errFuture')); return null; }
+  const hit = overlapWith(from, to);
+  if (hit) {
+    pastError(t('past.errOverlap', { title: hit.task.title, from: fmtSchedule(hit.start), to: fmtTime(hit.end) }));
+    return null;
+  }
+  return { from, to };
+}
 
 $('#newTask').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -537,6 +588,7 @@ $('#newTask').addEventListener('submit', (e) => {
   if (!estimate) { $('#fEstimate').classList.add('invalid'); $('#fEstimate').focus(); return; }
 
   const when = $('#fWhen').value;
+  if (when === 'past') return addPastTask(title, estimate);
   const task = {
     id: uid(), title, categoryId: $('#fCategory').value, estimate,
     scheduledAt: when === 'schedule' ? fromLocalInput($('#fSchedule').value) : null,
@@ -552,6 +604,26 @@ $('#newTask').addEventListener('submit', (e) => {
   if (when === 'now') startTask(task);
   else $('#fTitle').focus();
 });
+
+/** "Já fiz": cria a tarefa com a sessão no passado e abre direto a avaliação de finalizar. */
+function addPastTask(title, estimate) {
+  const period = readPast();
+  if (!period) return;
+  const task = {
+    id: uid(), title, categoryId: $('#fCategory').value, estimate,
+    scheduledAt: null, plannedDate: dayKey(period.from),
+    createdAt: period.from, loggedLater: true,
+    sessions: [{ start: period.from, end: period.to }], reschedules: [], done: false, archived: false, result: null,
+    notifiedOverdue: true, notifiedSchedule: true, // nada de "tempo esgotado" ou "hora de começar" para o que já passou
+  };
+  state.tasks.unshift(task);
+  save();
+  $('#fTitle').value = '';
+  $('#fWhen').value = 'later';
+  $('#fWhen').dispatchEvent(new Event('change'));
+  render();
+  openFinish(task);
+}
 
 // ================== Cliques nos cards ==================
 $('#list').addEventListener('click', (e) => {
@@ -732,9 +804,12 @@ function reasonsFromPauses(task) {
   task.sessions.forEach((s, i) => {
     const next = task.sessions[i + 1];
     const r = s.pauseReason;
-    if (!r || !next || r.type === 'break') return; // intervalo não conta como "atrapalhou"
+    if (!r || r.type === 'break' || s.end == null) return; // intervalo não conta como "atrapalhou"
+    // inatividade: só o tempo fora (até a pessoa voltar), mesmo que a tarefa tenha ficado pausada depois
+    const until = r.type === 'idle' ? (r.idleUntil ?? next?.start) : next?.start;
+    if (until == null) return;
     const a = (acc[r.type] ??= { type: r.type, minutes: 0, description: [] });
-    a.minutes += Math.round((next.start - s.end) / 60000);
+    a.minutes += Math.max(0, Math.round((until - s.end) / 60000));
     if (r.description && !r.auto) a.description.push(r.description);
   });
   return Object.values(acc).map((a) => ({ ...a, description: a.description.join('; ') || null }));
@@ -797,6 +872,10 @@ function openFinish(task) {
     row.classList.toggle('on', !!saved);
   }
   $('#finNote').value = r.note || '';
+  // esteve inativo durante a tarefa: o tempo já vem no campo "Inatividade" (editável) e um lembrete explica
+  const idleMin = reasonsFromPauses(task).find((x) => x.type === 'idle')?.minutes || 0;
+  $('#finIdleNote').textContent = idleMin ? t('fin.idleNote', { d: fmtDuration(idleMin) }) : '';
+  $('#finIdleNote').classList.toggle('hidden', !idleMin);
   // humor: antes (do início, editável) e depois
   $('#finMoodBox').classList.toggle('hidden', !state.ui.askMood && task.moodBefore == null && r.moodAfter == null);
   $('[data-mood=before]').innerHTML = moodButtons(task.moodBefore ?? null);
@@ -845,7 +924,8 @@ $('#finishForm').addEventListener('submit', (e) => {
   const firstFinish = !task.done;
   task.result = {
     outcome: $('input[name=outcome]:checked').value,
-    finishedAt: task.result?.finishedAt || Date.now(),
+    // "Já fiz": conta no dia em que foi feita, não no dia do cadastro
+    finishedAt: task.result?.finishedAt || (task.loggedLater ? task.sessions.at(-1)?.end : null) || Date.now(),
     reasons,
     note: $('#finNote').value.trim(),
     moodAfter: pickedMood('after'),
@@ -909,6 +989,7 @@ function showExpanded(expanded) {
   $('#line').classList.toggle('hidden', expanded);
   peekExpanded = expanded;
   schedulePeek();
+  if (expanded) setTimeout(() => { openIdleIfPending(); openNews(); }, 50); // pergunta de inatividade / novidades ainda não vistas
 }
 
 // ================== Barra "de tempos em tempos" ==================
@@ -957,9 +1038,10 @@ function applyUi() {
   document.body.classList.toggle('bar-h', state.ui.barPos === 'top' || state.ui.barPos === 'bottom');
   updateHeader();
   const { mode, hoverOpen, barPos, lineSize, barVisibility, peekEvery, reminderMin, lang, sound, startCollapsed, notifyOverdue, notifySchedule, askMood,
-    msgTone, updateCheck, theme } = state.ui;
+    msgTone, updateCheck, theme, noTaskMin, idleLimitMin, shortIdle } = state.ui;
   api.setConfig({ mode, side, panelSideChoice: state.ui.side, hoverOpen, barPos, lineSize, barVisibility, peekEvery, reminderMin, lang, sound,
-    startCollapsed, notifyOverdue, notifySchedule, askMood, msgTone, updateCheck, theme, customMessages: state.ui.customMessages });
+    startCollapsed, notifyOverdue, notifySchedule, askMood, msgTone, updateCheck, theme, customMessages: state.ui.customMessages,
+    noTaskMin, idleLimitMin, shortIdle });
   schedulePeek();
 }
 
@@ -1012,6 +1094,188 @@ setInterval(() => {
   if (busy !== lastBusy) { lastBusy = busy; api.setBusy(busy); }
 }, 300);
 
+// ================== Nenhuma tarefa ativa ==================
+// Avisa a cada 10/20/30 min (configurável) enquanto nada está rodando. Com a pessoa fora (passou do
+// limite de inatividade) não avisa; o aviso aparece quando ela voltar. Clicar abre a nova tarefa.
+let away = false;           // passou do limite de inatividade e ainda não voltou
+let noTaskSince = Date.now();
+const runningTask = () => state.tasks.find((x) => !x.done && isRunning(x));
+
+function checkNoTask() {
+  const every = Number(state.ui.noTaskMin) || 0;
+  if (!every || away || runningTask()) { noTaskSince = Date.now(); return; }
+  if (Date.now() - noTaskSince >= every * 60000) notifyNoTask();
+}
+function notifyNoTask() {
+  noTaskSince = Date.now();
+  if (!Number(state.ui.noTaskMin)) return;
+  api.notify(t('notask.title'), t('notask.body'), 'notask');
+}
+
+/** Abre o formulário de nova tarefa com "Começar agora" marcado (clique no aviso). */
+function openNewNow() {
+  if ($('dialog[open]')) return;
+  $('#fWhen').value = 'now';
+  $('#fWhen').dispatchEvent(new Event('change'));
+  $('#fTitle').focus();
+}
+
+// ================== Inatividade ==================
+// O processo principal mede só o tempo sem mouse e teclado (e tela bloqueada / suspensão).
+// Passou do limite com uma tarefa rodando: pausa desde o momento em que a pessoa parou de mexer.
+// Ao voltar: avisa e pergunta o que fazer com esse tempo.
+api.onIdleAway?.(({ since }) => {
+  away = true;
+  const task = runningTask();
+  if (!task) return;
+  const s = task.sessions.at(-1);
+  s.end = Math.max(s.start, Math.min(since, Date.now()));
+  s.pauseReason = { type: 'idle', description: null, auto: true };
+  state.idlePending = { kind: 'long', taskId: task.id, since: s.end, until: null };
+  save();
+  render();
+});
+
+api.onIdleBack?.(({ since, until, long }) => {
+  away = false;
+  noTaskSince = Date.now();
+  const p = state.idlePending;
+  if (long) {
+    const task = p?.kind === 'long' ? byId(p.taskId) : null;
+    const s = task?.sessions.find((x) => x.end === p.since && x.pauseReason?.type === 'idle');
+    if (task && !task.done && s) {
+      s.pauseReason.idleUntil = until;
+      p.until = until;
+      save();
+      render();
+      api.notify(t('idle.pausedTitle'), t('idle.pausedBody', { title: task.title, d: fmtDuration((until - p.since) / 60000), time: fmtTime(p.since) }), 'idle');
+    } else {
+      if (p) { state.idlePending = null; save(); }
+      if (!runningTask()) notifyNoTask(); // o aviso de "nenhuma tarefa" esperou a pessoa voltar
+    }
+    return;
+  }
+  // inatividade menor que o limite: conta como trabalhado, ou pergunta (configuração)
+  const task = runningTask();
+  if (!task || state.ui.shortIdle !== 'ask' || since < task.sessions.at(-1).start) return;
+  state.idlePending = { kind: 'short', taskId: task.id, since, until };
+  save();
+  api.notify(t('idle.shortTitle'), t('idle.shortBody', { title: task.title, d: fmtDuration((until - since) / 60000), time: fmtTime(since) }), 'idle');
+});
+
+api.onToastClick?.((kind) => {
+  if (kind === 'notask') setTimeout(openNewNow, 80);
+  if (kind === 'idle') setTimeout(openIdleIfPending, 80);
+  if (kind === 'news') setTimeout(openNews, 80);
+});
+
+function openIdleIfPending() {
+  const p = state.idlePending;
+  if (!p || p.until == null || $('dialog[open]')) return;
+  const task = byId(p.taskId);
+  if (!task || task.done) { state.idlePending = null; save(); return; }
+  const d = fmtDuration((p.until - p.since) / 60000);
+  const long = p.kind === 'long';
+  $('#idleTitle').textContent = task.title;
+  $('#idleSummary').textContent = long
+    ? t('idle.dlg.long', { d, from: fmtTime(p.since), to: fmtTime(p.until) })
+    : t('idle.dlg.short', { d, from: fmtTime(p.since), to: fmtTime(p.until) });
+  $('#idleBreak').textContent = t(long ? 'idle.keepPaused' : 'idle.wasBreak');
+  $('#idleResume').classList.toggle('hidden', !long || isRunning(task) || !!runningTask());
+  $('#idleDialog').showModal();
+}
+
+/** Resposta da pergunta de inatividade. */
+function answerIdle(choice) {
+  const p = state.idlePending;
+  const task = p && byId(p.taskId);
+  $('#idleDialog').close();
+  state.idlePending = null;
+  if (task && !task.done) {
+    if (p.kind === 'short' && choice === 'break') splitIdle(task, p.since, p.until);
+    if (p.kind === 'long' && choice === 'working') undoIdlePause(task, p.since);
+    if (p.kind === 'long' && choice === 'resume' && !isRunning(task)) play(task);
+  }
+  save();
+  render();
+}
+
+/** "Era pausa" numa inatividade curta: corta a sessão em duas, com a pausa de inatividade no meio. */
+function splitIdle(task, since, until) {
+  const i = task.sessions.findIndex((s) => s.start <= since && (s.end == null || s.end >= until));
+  if (i < 0) return;
+  const s = task.sessions[i];
+  const rest = { start: until, end: s.end };
+  if (s.pauseReason) rest.pauseReason = s.pauseReason;
+  s.end = since;
+  s.pauseReason = { type: 'idle', description: null, auto: true, idleUntil: until };
+  task.sessions.splice(i + 1, 0, rest);
+}
+
+/** "Eu estava trabalhando": desfaz a pausa automática e conta o tempo fora como trabalhado. */
+function undoIdlePause(task, since) {
+  const i = task.sessions.findIndex((s) => s.end === since && s.pauseReason?.type === 'idle');
+  if (i < 0) return;
+  const s = task.sessions[i];
+  const next = task.sessions[i + 1];
+  if (next) { // já tinha retomado: junta as duas sessões
+    s.end = next.end;
+    if (next.pauseReason) s.pauseReason = next.pauseReason; else delete s.pauseReason;
+    task.sessions.splice(i + 1, 1);
+    return;
+  }
+  const other = runningTask();
+  if (other && other !== task) { // outra tarefa já está rodando: conta até ela começar
+    s.end = other.sessions.at(-1).start;
+    s.pauseReason = { type: 'other_tasks', description: `→ ${other.title}`, auto: true };
+    return;
+  }
+  s.end = null; // volta a rodar, como se nunca tivesse pausado
+  delete s.pauseReason;
+}
+
+$('#idleWorking').addEventListener('click', () => answerIdle('working'));
+$('#idleBreak').addEventListener('click', () => answerIdle('break'));
+$('#idleResume').addEventListener('click', () => answerIdle('resume'));
+$('#idleDialog').addEventListener('cancel', (e) => e.preventDefault()); // Esc não some com a pergunta
+
+// ================== Novidades da versão ==================
+// Na primeira abertura depois de atualizar, a coruja avisa o que mudou. Clicar (ou abrir o painel)
+// mostra a lista, com um botão para o guia no site. Instalação nova não recebe o aviso.
+const NEWS = { '1.1.0': ['news.110.1', 'news.110.2', 'news.110.3', 'news.110.4'] };
+const verParts = (v) => String(v || '0').split('.').map((n) => parseInt(n, 10) || 0);
+const newerThan = (a, b) => { const x = verParts(a), y = verParts(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+
+function checkNews() {
+  const current = api.appVersion;
+  if (!current) return;
+  const last = state.ui.lastVersion;
+  // 1.0.0 não guardava a versão: sem registro mas com dados = veio de uma atualização
+  const upgraded = last ? newerThan(current, last) : !!loaded && !api.isDemo;
+  if (state.ui.lastVersion !== current) { state.ui.lastVersion = current; }
+  if (upgraded && NEWS[current]) {
+    state.ui.newsPending = current;
+    api.notify(t('news.toastTitle', { v: current }), t('news.toastBody'), 'news');
+  }
+  save();
+}
+
+function openNews() {
+  const v = state.ui.newsPending;
+  if (!v || !NEWS[v] || $('dialog[open]')) return;
+  $('#newsTitle').textContent = t('news.title', { v });
+  $('#newsList').innerHTML = NEWS[v].map((k) => `<li>${t(k)}</li>`).join('');
+  $('#newsDialog').showModal();
+}
+function closeNews() {
+  state.ui.newsPending = null;
+  save();
+  $('#newsDialog').close();
+}
+$('#newsClose').addEventListener('click', closeNews);
+$('#newsGuide').addEventListener('click', () => { api.openGuideNews?.(); closeNews(); });
+$('#newsDialog').addEventListener('cancel', (e) => { e.preventDefault(); closeNews(); });
+
 // ================== Início ==================
 applyLang();
 if (api.isDemo) {
@@ -1024,3 +1288,4 @@ if (api.isDemo) {
 save();
 applyUi();
 tick();
+setTimeout(checkNews, 4000); // depois que o app terminou de abrir

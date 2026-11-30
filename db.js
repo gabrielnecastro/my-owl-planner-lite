@@ -7,7 +7,7 @@
 // =====================================================================
 const { DatabaseSync } = require('node:sqlite');
 
-const SCHEMA_VERSION = 2; // 2: humor antes/depois
+const SCHEMA_VERSION = 3; // 2: humor antes/depois · 3: tarefa registrada depois, fim da inatividade na pausa
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -44,7 +44,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   notified_overdue  INTEGER NOT NULL DEFAULT 0,
   notified_schedule INTEGER NOT NULL DEFAULT 0,
   mood_before       INTEGER,            -- humor ao começar: 1 (esgotado) … 5 (ótimo)
-  mood_after        INTEGER             -- humor ao finalizar
+  mood_after        INTEGER,            -- humor ao finalizar
+  logged_later      INTEGER NOT NULL DEFAULT 0 -- cadastrada depois de feita ("Já fiz")
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -55,7 +56,8 @@ CREATE TABLE IF NOT EXISTS sessions (
   end_at      INTEGER,                  -- NULL = rodando
   pause_type  TEXT,                     -- motivo da pausa que encerrou esta sessão
   pause_desc  TEXT,
-  pause_auto  INTEGER NOT NULL DEFAULT 0
+  pause_auto  INTEGER NOT NULL DEFAULT 0,
+  idle_until  INTEGER                   -- pausa por inatividade: quando a pessoa voltou
 );
 
 CREATE TABLE IF NOT EXISTS reschedules (
@@ -100,9 +102,11 @@ class Store {
   /** Atualiza bancos criados por versões anteriores. */
   migrate() {
     const cols = new Set(this.db.prepare('PRAGMA table_info(tasks)').all().map((c) => c.name));
-    for (const [col, type] of [['mood_before', 'INTEGER'], ['mood_after', 'INTEGER']]) {
+    for (const [col, type] of [['mood_before', 'INTEGER'], ['mood_after', 'INTEGER'], ['logged_later', 'INTEGER NOT NULL DEFAULT 0']]) {
       if (!cols.has(col)) this.db.exec(`ALTER TABLE tasks ADD COLUMN ${col} ${type}`);
     }
+    const sCols = new Set(this.db.prepare('PRAGMA table_info(sessions)').all().map((c) => c.name));
+    if (!sCols.has('idle_until')) this.db.exec('ALTER TABLE sessions ADD COLUMN idle_until INTEGER');
     this.db.prepare('INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
       .run('schema_version', String(SCHEMA_VERSION));
   }
@@ -111,19 +115,20 @@ class Store {
     const p = (sql) => this.db.prepare(sql);
     this.q = {
       upsertTask: p(`INSERT INTO tasks (id, position, title, category_id, estimate_min, planned_date, scheduled_at, created_at,
-          done, archived, outcome, finished_at, note, notified_overdue, notified_schedule, mood_before, mood_after)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          done, archived, outcome, finished_at, note, notified_overdue, notified_schedule, mood_before, mood_after, logged_later)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET position=excluded.position, title=excluded.title, category_id=excluded.category_id,
           estimate_min=excluded.estimate_min, planned_date=excluded.planned_date, scheduled_at=excluded.scheduled_at,
           created_at=excluded.created_at, done=excluded.done, archived=excluded.archived, outcome=excluded.outcome,
           finished_at=excluded.finished_at, note=excluded.note, notified_overdue=excluded.notified_overdue,
-          notified_schedule=excluded.notified_schedule, mood_before=excluded.mood_before, mood_after=excluded.mood_after`),
+          notified_schedule=excluded.notified_schedule, mood_before=excluded.mood_before, mood_after=excluded.mood_after,
+          logged_later=excluded.logged_later`),
       setPos: p('UPDATE tasks SET position = ? WHERE id = ?'),
       delTask: p('DELETE FROM tasks WHERE id = ?'),
       delSessions: p('DELETE FROM sessions WHERE task_id = ?'),
       delResched: p('DELETE FROM reschedules WHERE task_id = ?'),
       delReasons: p('DELETE FROM reasons WHERE task_id = ?'),
-      insSession: p('INSERT INTO sessions (task_id, seq, start_at, end_at, pause_type, pause_desc, pause_auto) VALUES (?, ?, ?, ?, ?, ?, ?)'),
+      insSession: p('INSERT INTO sessions (task_id, seq, start_at, end_at, pause_type, pause_desc, pause_auto, idle_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'),
       insResched: p('INSERT INTO reschedules (task_id, seq, at, to_time, to_day) VALUES (?, ?, ?, ?, ?)'),
       insReason: p('INSERT INTO reasons (task_id, seq, type, minutes, description) VALUES (?, ?, ?, ?, ?)'),
       setSetting: p('INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'),
@@ -162,9 +167,13 @@ class Store {
         id: r.id, title: r.title, categoryId: r.category_id, estimate: r.estimate_min,
         scheduledAt: r.scheduled_at, plannedDate: r.planned_date, createdAt: r.created_at,
         moodBefore: r.mood_before ?? null,
+        ...(r.logged_later ? { loggedLater: true } : {}),
         sessions: (sessions.get(r.id) || []).map((s) => {
           const o = { start: s.start_at, end: s.end_at };
-          if (s.pause_type) o.pauseReason = { type: s.pause_type, description: s.pause_desc, ...(s.pause_auto ? { auto: true } : {}) };
+          if (s.pause_type) {
+            o.pauseReason = { type: s.pause_type, description: s.pause_desc, ...(s.pause_auto ? { auto: true } : {}) };
+            if (s.idle_until != null) o.pauseReason.idleUntil = s.idle_until;
+          }
           return o;
         }),
         reschedules: (resched.get(r.id) || []).map((x) => ({ at: x.at, toTime: x.to_time, toDay: x.to_day })),
@@ -182,10 +191,12 @@ class Store {
 
     const data = { version: 2, ui: settings.ui || {}, categories, tasks };
     if (settings.demo) data.demo = true;
+    data.idlePending = settings.idlePending ?? null; // aviso de inatividade esperando resposta
     this.cache = new Map(tasks.map((t) => [t.id, JSON.stringify(t)]));
     this.posCache = new Map(tasks.map((t, i) => [t.id, i]));
     this.catCache = JSON.stringify(categories);
     this.uiCache = JSON.stringify(data.ui);
+    this.pendCache = JSON.stringify(data.idlePending);
     return data;
   }
 
@@ -199,6 +210,8 @@ class Store {
       const ui = JSON.stringify(data.ui || {});
       if (ui !== this.uiCache) { q.setSetting.run('ui', ui); this.uiCache = ui; }
       if (data.demo) q.setSetting.run('demo', 'true');
+      const pend = JSON.stringify(data.idlePending ?? null);
+      if (pend !== this.pendCache) { q.setSetting.run('idlePending', pend); this.pendCache = pend; }
 
       const cats = JSON.stringify((data.categories || []).map((c) => ({ id: c.id, name: c.name, color: c.color })));
       if (cats !== this.catCache) {
@@ -220,12 +233,13 @@ class Store {
         q.upsertTask.run(
           t.id, pos, t.title, nn(t.categoryId), t.estimate, nn(t.plannedDate), nn(t.scheduledAt), nn(t.createdAt),
           b(t.done), b(t.archived), r ? r.outcome : null, r ? nn(r.finishedAt) : null, r ? (r.note || null) : null,
-          b(t.notifiedOverdue), b(t.notifiedSchedule), nn(t.moodBefore), r ? nn(r.moodAfter) : null,
+          b(t.notifiedOverdue), b(t.notifiedSchedule), nn(t.moodBefore), r ? nn(r.moodAfter) : null, b(t.loggedLater),
         );
         q.delSessions.run(t.id);
         (t.sessions || []).forEach((s, i) => q.insSession.run(
           t.id, i, s.start, nn(s.end), s.pauseReason ? s.pauseReason.type : null,
           s.pauseReason ? nn(s.pauseReason.description) : null, b(s.pauseReason && s.pauseReason.auto),
+          s.pauseReason ? nn(s.pauseReason.idleUntil) : null,
         ));
         q.delResched.run(t.id);
         (t.reschedules || []).forEach((x, i) => q.insResched.run(t.id, i, x.at, nn(x.toTime), nn(x.toDay)));

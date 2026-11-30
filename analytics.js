@@ -14,10 +14,10 @@
   const dayRange = (key) => [keyToMs(key), keyToMs(addDays(key, 1))];
   const overlap = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
 
-  const PAUSE_TYPES = ['other_tasks', 'procrastination', 'unexpected', 'other'];
+  const PAUSE_TYPES = ['other_tasks', 'procrastination', 'unexpected', 'idle', 'other'];
   const LABELS = {
     break: 'Intervalo', other_tasks: 'Outras tarefas', procrastination: 'Procrastinação',
-    unexpected: 'Imprevisto', other: 'Outro',
+    unexpected: 'Imprevisto', idle: 'Inatividade', other: 'Outro',
   };
 
   // ---------- por tarefa ----------
@@ -32,7 +32,8 @@
       const next = ss[i + 1];
       if (s.end == null || !next) return;
       const r = s.pauseReason || { type: 'other', description: null };
-      out.push({ type: r.type, description: r.description, auto: !!r.auto, start: s.end, end: next.start });
+      out.push({ type: r.type, description: r.description, auto: !!r.auto, start: s.end, end: next.start,
+        ...(r.idleUntil != null ? { idleUntil: r.idleUntil } : {}) });
     });
     return out;
   }
@@ -56,7 +57,8 @@
     }
     return pausesOf(t)
       .filter((p) => p.type !== 'break')
-      .map((p) => ({ type: p.type, minutes: (p.end - p.start) / MIN, at: p.start }));
+      // inatividade: conta só o tempo fora (até a pessoa voltar), não o resto da pausa
+      .map((p) => ({ type: p.type, minutes: ((p.idleUntil != null ? Math.min(p.idleUntil, p.end) : p.end) - p.start) / MIN, at: p.start }));
   }
 
   // ---------- agregações ----------

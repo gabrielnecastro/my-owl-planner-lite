@@ -14,6 +14,9 @@ contextBridge.exposeInMainWorld('widget', {
   setClickThrough: (on) => ipcRenderer.send('ui:clickthrough', on),     // barra escondida não bloqueia cliques
   onExpanded: (cb) => ipcRenderer.on('ui:expanded', (_e, v) => cb(v)),
   onSet: (cb) => ipcRenderer.on('ui:set', (_e, v) => cb(v)),
+  onToastClick: (cb) => ipcRenderer.on('toast:clicked', (_e, kind) => cb(kind)),
+  onIdleAway: (cb) => ipcRenderer.on('idle:away', (_e, v) => cb(v)),   // { since }
+  onIdleBack: (cb) => ipcRenderer.on('idle:back', (_e, v) => cb(v)),   // { since, until, long }
 
   notify: (title, body, kind, day, msg) => ipcRenderer.send('notify', { title, body, kind, day, msg }), // kind: reminder | over | due | done; msg: frase do aviso
   openDashboard: () => ipcRenderer.send('dash:open'),
@@ -21,6 +24,8 @@ contextBridge.exposeInMainWorld('widget', {
   openSettings: () => ipcRenderer.send('settings:open'),
   systemLocale: ipcRenderer.sendSync('app:locale'),
   isDemo: ipcRenderer.sendSync('app:demo'),
+  appVersion: ipcRenderer.sendSync('app:version'),
+  openGuideNews: () => ipcRenderer.send('news:guide'),
 });
 
 // tema claro / escuro (usado pelo theme.js de cada janela)

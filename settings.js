@@ -7,7 +7,7 @@ const api = window.settingsApi || (() => {
   // fallback p/ abrir no navegador (testes)
   let st = window.__SETTINGS || { ui: { lang: 'pt', barPos: 'bottom', lineSize: 'medium', side: 'left', panelSideChoice: 'left', reminderMin: 10,
     hoverOpen: false, startCollapsed: false, notifyOverdue: true, notifySchedule: true, sound: true, askMood: true,
-    msgTone: 'all', customMessages: '', updateCheck: true, theme: 'light' }, demo: false, version: '1.0.0', storage: 'SQLite', startup: false,
+    msgTone: 'all', customMessages: '', updateCheck: true, theme: 'light', noTaskMin: 30, idleLimitMin: 30, shortIdle: 'count' }, demo: false, version: '1.0.0', storage: 'SQLite', startup: false,
     update: { status: 'idle', kind: 'dev', current: '1.0.0', latest: null, percent: 0 } };
   let cb = () => {};
   window.__calls = [];
@@ -57,6 +57,9 @@ function render() {
   $$('#peekEvery button').forEach((b) => { b.disabled = vis === 'always'; });
   $('#peekEvery').classList.toggle('disabled', vis === 'always');
   setSeg('reminderMin', ui.reminderMin);
+  setSeg('noTaskMin', ui.noTaskMin ?? 30);
+  setSeg('idleLimitMin', ui.idleLimitMin ?? 30);
+  setSeg('shortIdle', ui.shortIdle === 'ask' ? 'ask' : 'count');
   $$('#barPos button').forEach((b) => b.classList.toggle('active', b.dataset.v === ui.barPos));
 
   // lado do painel: só faz sentido com a barra no topo ou na base
@@ -114,6 +117,9 @@ $$('#lineSize button').forEach((b) => b.addEventListener('click', () => change({
 $$('#barVisibility button').forEach((b) => b.addEventListener('click', () => change({ barVisibility: b.dataset.v })));
 $$('#peekEvery button').forEach((b) => b.addEventListener('click', () => !b.disabled && change({ peekEvery: +b.dataset.v })));
 $$('#reminderMin button').forEach((b) => b.addEventListener('click', () => change({ reminderMin: +b.dataset.v })));
+$$('#noTaskMin button').forEach((b) => b.addEventListener('click', () => change({ noTaskMin: +b.dataset.v })));
+$$('#idleLimitMin button').forEach((b) => b.addEventListener('click', () => change({ idleLimitMin: +b.dataset.v })));
+$$('#shortIdle button').forEach((b) => b.addEventListener('click', () => change({ shortIdle: b.dataset.v })));
 $$('#barPos button').forEach((b) => b.addEventListener('click', () => change({ barPos: b.dataset.v })));
 $$('#side button').forEach((b) => b.addEventListener('click', () => !b.disabled && change({ side: b.dataset.v })));
 for (const id of ['hoverOpen', 'startCollapsed', 'notifyOverdue', 'notifySchedule', 'sound', 'askMood']) {

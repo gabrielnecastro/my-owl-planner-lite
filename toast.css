@@ -35,6 +35,9 @@ body.from-right { justify-content: flex-end; }
 }
 .toast.over { --k: var(--over); }
 .toast.due { --k: var(--due); }
+.toast.idle { --k: #b5a3dc; }     /* inatividade */
+.toast.notask { --k: var(--due); } /* nenhuma tarefa ativa */
+.toast.news { --k: #8fb3e0; }     /* novidades da versão */
 
 /* posição inicial: escondido "dentro" da barra */
 .from-bottom .toast { transform: translateY(115%); }
@@ -99,3 +102,5 @@ html[data-theme="light"] #close:hover { background: rgba(29, 49, 80, .06); }
 html[data-theme="light"] .timer { background: rgba(29, 49, 80, .08); }
 html[data-theme="light"] .toast.done { --k: #3f9a7d; }
 html[data-theme="light"] .toast.update { --k: #4f7fc0; }
+html[data-theme="light"] .toast.idle { --k: #7d63b8; }
+html[data-theme="light"] .toast.news { --k: #4f7fc0; }

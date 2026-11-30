@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, dialog, shell, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, dialog, shell, nativeTheme, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const I18n = require('./i18n.js');
@@ -56,6 +56,9 @@ let cfg = {
   customMessages: '',    // as suas, uma por linha
   updateCheck: true,     // procurar versão nova ao abrir o app
   theme: 'light',        // light (padrão) | dark
+  noTaskMin: 30,         // aviso de "nenhuma tarefa ativa" (0 = desligado; 10 | 20 | 30)
+  idleLimitMin: 30,      // a partir de quantos minutos sem mouse e teclado a pessoa está "fora"
+  shortIdle: 'count',    // inatividade menor que o limite: 'count' (conta como trabalhado) | 'ask' (pergunta ao voltar)
 };
 const REMINDER_OPTIONS = [0, 5, 10, 15, 20, 30, 60];
 let expanded = true;
@@ -168,6 +171,12 @@ function resetDemo() {
 }
 
 ipcMain.on('app:demo', (e) => { e.returnValue = DEMO; });
+ipcMain.on('app:version', (e) => { e.returnValue = app.getVersion(); });
+/** Guia no site, na seção "O que há de novo" (no idioma do app; espanhol vai para o inglês). */
+ipcMain.on('news:guide', () => {
+  const lang = I18n.getLang() === 'pt' ? 'pt' : 'en';
+  shell.openExternal(`https://myowlplanner.com/guia.html?lang=${lang}#whats-new`);
+});
 
 /**
  * Como relançar este app: no .exe portátil, o arquivo .exe original (o process.execPath aponta
@@ -473,7 +482,53 @@ ipcMain.on('toast:click', () => {
   if (!alive(win)) return;
   win.show();
   setExpanded(true);
+  win.webContents.send('toast:clicked', kind); // ex.: "nenhuma tarefa" abre a nova tarefa; inatividade abre a pergunta
 });
+
+// ================== Inatividade ==================
+// Usa só o tempo sem mouse e teclado, a tela bloqueada e a suspensão. Nada olha apps, sites ou janelas.
+// O widget (dono das tarefas) decide o que fazer:
+//   'idle:away' { since }               → passou do limite (ex.: 30 min) sem mexer; since = quando parou de mexer
+//   'idle:back' { since, until, long }  → voltou depois de pelo menos IDLE_MIN_REPORT; long = passou do limite
+const IDLE_MIN_REPORT = 5 * 60000; // ausências menores que 5 min nem são informadas
+const IDLE_BACK_MS = 60000;        // mexeu há menos de 1 min = voltou
+const idleState = { periodStart: null, away: false, lockedAt: null, sleepAt: null };
+const idleLimitMs = () => Math.max(5, Number(cfg.idleLimitMin) || 30) * 60000;
+
+function idleTick() {
+  if (!alive(win)) return;
+  const now = Date.now();
+  let idleSec;
+  try { idleSec = powerMonitor.getSystemIdleTime(); } catch { return; }
+  let last = now - idleSec * 1000; // último momento com mouse ou teclado
+  if (idleState.lockedAt != null) last = Math.min(last, idleState.lockedAt);
+  if (now - last >= IDLE_MIN_REPORT) idleState.periodStart = Math.min(idleState.periodStart ?? last, last);
+  const since = idleState.periodStart;
+  if (since == null) return;
+  if (!idleState.away && now - since >= idleLimitMs()) {
+    idleState.away = true;
+    win.webContents.send('idle:away', { since });
+  }
+  if (now - last < IDLE_BACK_MS && idleState.lockedAt == null) {
+    win.webContents.send('idle:back', { since, until: last, long: idleState.away });
+    idleState.periodStart = null;
+    idleState.away = false;
+  }
+}
+
+function startIdleWatch() {
+  powerMonitor.on('lock-screen', () => { idleState.lockedAt ??= Date.now(); idleTick(); });
+  powerMonitor.on('unlock-screen', () => { idleState.lockedAt = null; idleTick(); });
+  powerMonitor.on('suspend', () => { idleTick(); idleState.sleepAt = Date.now(); });
+  powerMonitor.on('resume', () => {
+    const at = idleState.sleepAt;
+    idleState.sleepAt = null;
+    // o tempo dormindo conta como inatividade (o relógio de ociosidade nem sempre inclui a suspensão)
+    if (at != null && Date.now() - at >= IDLE_MIN_REPORT) idleState.periodStart = Math.min(idleState.periodStart ?? at, at);
+    idleTick();
+  });
+  setInterval(idleTick, 10000);
+}
 
 // ================== Atualizações ==================
 Updater.onChange(() => sendSettingsState());
@@ -667,6 +722,7 @@ app.whenReady().then(() => {
   createWindow();
   createToast();
   createTray();
+  startIdleWatch();
   Updater.cleanup();
   checkUpdatesOnStart();
 });

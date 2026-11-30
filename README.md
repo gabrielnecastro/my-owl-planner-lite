@@ -43,12 +43,15 @@ It isn't here to watch over you: you set the estimates, you say why you paused, 
 - Start now, keep in the list, plan for a day or schedule a time
 - Play / pause with a pause reason. Only one task runs at a time.
 - Finish as completed or not, log what got in the way, and record your mood before and after
+- **Forgot to log it?** Choose "Already done" and enter the day, start and end. Overlaps with other tasks are caught.
 
 **Always visible**
 - A thin **progress bar on top of every window** (top, bottom or either side) that goes green → yellow → red and blinks when you run over
 - By default the bar **shows up every few minutes** (1 to 5, your choice) for about 3 seconds and fades away, so it never covers window buttons like the close X. It also appears when you start, pause or run over a task. Prefer it always on? One setting.
 - The **taskbar button** mirrors the progress and opens or collapses the panel with a click
 - **Owl notifications**: periodic reminder, time's up, time to start, task done. They come with an optional hoot and rotating messages, and you can add your own.
+- **No task running?** The owl reminds you every 10, 20 or 30 minutes; click the notice to start a new one.
+- **Walked away?** After the inactivity limit (30 min by default) without mouse or keyboard, or with the screen locked, the task is paused from the moment you stopped. When you're back, you choose: it was a break, or you were working. Only idle time is used; nothing looks at your apps or sites.
 
 **Dashboard**
 - **Day:** focus time, completion, estimate accuracy, time lost, pauses and mood, plus a timeline and a table of the day's tasks
@@ -68,6 +71,7 @@ It isn't here to watch over you: you set the estimates, you say why you paused, 
 - Language and theme; start with Windows; start collapsed
 - Bar position (top, bottom, left, right), thickness, and when it shows (every 1–5 min or always)
 - Panel side, open on hover, reminder interval, which notifications to show, hoot on/off, mood prompt
+- "No active task" notice (off, 10, 20 or 30 min), inactivity limit (15–60 min) and what to do with shorter absences (count as worked or ask)
 - Message tone and your own messages
 - Data: back up now, open the data folder, export everything (JSON)
 - About: version, check for updates, help and contact, links
